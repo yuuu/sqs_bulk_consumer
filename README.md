@@ -82,7 +82,11 @@ Pass `ActiveSupport::Notifications` as the `instrumenter` to subscribe to these 
 | `batch.sqs_bulk_consumer` | `received`, `acked`, `duration`, `newest_message_age` |
 | `error.sqs_bulk_consumer` | `error`, `retry_in` |
 | `delete_failed.sqs_bulk_consumer` | `count` |
-| `slow_batch.sqs_bulk_consumer` | `duration`, `visibility_timeout` |
+| `slow_batch.sqs_bulk_consumer` | `elapsed`, `visibility_timeout` |
+
+`slow_batch` is sent when more than 80% of `visibility_timeout` has passed between receiving the first message
+and the end of the handler call. Past 100%, SQS redelivers messages that are still being processed.
+Shorten `window`, lower `batch_size` or raise `visibility_timeout`.
 
 ## Development
 

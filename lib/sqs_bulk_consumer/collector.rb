@@ -14,7 +14,8 @@ module SqsBulkConsumer
       messages = @queue.receive(max: @config.batch_size, wait: @config.wait_time)
       return if messages.empty?
 
-      deadline = SqsBulkConsumer.monotonic_now + @config.window
+      received_at = SqsBulkConsumer.monotonic_now
+      deadline = received_at + @config.window
       until full?(messages) || @stopping.call
         remaining = deadline - SqsBulkConsumer.monotonic_now
         break if remaining <= 0
@@ -26,7 +27,7 @@ module SqsBulkConsumer
 
         messages.concat(received)
       end
-      Batch.new(messages)
+      Batch.new(messages, received_at: received_at)
     end
 
     private

@@ -71,8 +71,9 @@ module SqsBulkConsumer
       age = newest_message_age(batch)
       @started_at = SqsBulkConsumer.monotonic_now
       error = call_handler(batch)
-      duration = SqsBulkConsumer.monotonic_now - @started_at
-      warn_if_slow(duration)
+      finished_at = SqsBulkConsumer.monotonic_now
+      duration = finished_at - @started_at
+      warn_if_slow(finished_at - batch.received_at)
 
       acked = batch.acked_messages
       delete(acked)
@@ -95,12 +96,14 @@ module SqsBulkConsumer
       instrument("delete_failed", count: failed) if failed.positive?
     end
 
-    def warn_if_slow(duration)
+    # SQS hides a message from the moment it is received, so the time spent collecting counts too.
+    def warn_if_slow(elapsed)
       limit = @config.visibility_timeout
-      return if duration <= limit * SLOW_RATIO
+      return if elapsed <= limit * SLOW_RATIO
 
-      @config.logger.warn("[sqs_bulk_consumer] slow batch: #{duration.round(1)}s (visibility_timeout: #{limit}s)")
-      instrument("slow_batch", duration: duration, visibility_timeout: limit)
+      @config.logger.warn("[sqs_bulk_consumer] slow batch: #{elapsed.round(1)}s since the first receive " \
+                          "(visibility_timeout: #{limit}s)")
+      instrument("slow_batch", elapsed: elapsed, visibility_timeout: limit)
     end
 
     def newest_message_age(batch)

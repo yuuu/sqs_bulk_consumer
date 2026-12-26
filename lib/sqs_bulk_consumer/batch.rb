@@ -3,10 +3,12 @@
 module SqsBulkConsumer
   # The messages passed to the handler. Only acked messages are deleted.
   class Batch
-    attr_reader :messages
+    attr_reader :messages, :received_at
 
-    def initialize(messages)
+    # received_at is the monotonic time at which the first message was received.
+    def initialize(messages, received_at: SqsBulkConsumer.monotonic_now)
       @messages = messages.dup.freeze
+      @received_at = received_at
       @members = Set.new.compare_by_identity.merge(@messages)
       @acked = Set.new.compare_by_identity
     end

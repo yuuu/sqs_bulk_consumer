@@ -208,6 +208,21 @@ RSpec.describe SqsBulkConsumer::Consumer do
       expect(log.string).to include "slow batch"
     end
 
+    it "counts the time spent collecting towards a slow batch" do
+      client = client_with(2)
+      # The second message arrives late, so collecting takes about 0.45 of the 1-second timeout.
+      client.on_receive = ->(n) { sleep 0.45 if n == 2 }
+      subject = build_consumer(client, ->(b) { sleep 0.45; b.ack_all }, window: 0.4, visibility_timeout: 1)
+      run_until(subject) { events.named("batch").any? }
+      expect(events.named("batch").first[:duration]).to be < 0.8
+      expect(events.named("slow_batch")).to match [{ elapsed: (be > 0.8), visibility_timeout: 1 }]
+    end
+
+    it "does not warn about a batch that finishes in time" do
+      run_until(build_consumer(client_with(1), ack_all)) { events.named("batch").any? }
+      expect(events.named("slow_batch")).to be_empty
+    end
+
     it "reports each batch" do
       run_until(build_consumer(client_with(3), ->(b) { b.ack(b.messages.first) })) { events.named("batch").any? }
       expect(events.named("batch").first).to match(

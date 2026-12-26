@@ -15,9 +15,7 @@ Gem::Specification.new do |spec|
 
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
-
-  # Prevents an accidental push to RubyGems.org until the release is decided.
-  spec.metadata["allowed_push_host"] = "https://rubygems.invalid"
+  spec.metadata["allowed_push_host"] = "https://rubygems.org"
 
   spec.add_dependency "aws-sdk-sqs", "~> 1.74"
 end

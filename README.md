@@ -6,6 +6,12 @@ Only the messages you process successfully are deleted from the queue.
 If you process messages one at a time, or up to 10 at a time,
 [Shoryuken](https://github.com/ruby-shoryuken/shoryuken) is a better fit.
 
+## Installation
+
+```ruby
+gem "sqs_bulk_consumer"
+```
+
 ## Usage
 
 ```ruby
@@ -102,6 +108,13 @@ bundle exec rake spec:integration
 
 If port 9324 is in use, start ElasticMQ with `ELASTICMQ_PORT=9334 docker compose up -d`
 and run the specs with `SQS_ENDPOINT=http://127.0.0.1:9334`.
+
+## Releasing
+
+Releases go to RubyGems.org through trusted publishing (`.github/workflows/release.yml`; no API key is stored).
+
+1. Bump `SqsBulkConsumer::VERSION` in `lib/sqs_bulk_consumer/version.rb` and push it to `main`.
+2. Run the **Release** workflow from the Actions tab. It runs the specs, tags `v<version>`, pushes the tag and publishes the gem.
 
 ## License
 

@@ -17,6 +17,7 @@ class FakeClient
     @receive_requests = []
     @delete_requests = []
     @deleted = []
+    @lock = Mutex.new
   end
 
   def receive_message(**params)
@@ -27,8 +28,8 @@ class FakeClient
   end
 
   def delete_message_batch(entries:, **)
-    @delete_requests << entries
-    failed = @on_delete&.call(entries, @delete_requests.size) || []
+    number = @lock.synchronize { (@delete_requests << entries).size }
+    failed = @on_delete&.call(entries, number) || []
     failed_ids = failed.map(&:id)
     @deleted.concat(entries.reject { |e| failed_ids.include?(e[:id]) }.map { |e| e[:receipt_handle] })
     Response.new(nil, failed)

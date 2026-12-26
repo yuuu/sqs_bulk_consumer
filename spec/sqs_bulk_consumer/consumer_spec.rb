@@ -80,10 +80,11 @@ RSpec.describe SqsBulkConsumer::Consumer do
 
     it "reports failed deletes and continues" do
       client = client_with(40)
-      client.on_delete = lambda do |entries, n|
-        raise "delete error" if n == 1
-
-        [FakeClient::Failure.new(entries.first[:id], "Oops", "nope")] if n == 2
+      client.on_delete = lambda do |entries, _|
+        case entries.first[:receipt_handle]
+        when "receipt-0" then raise "delete error"
+        when "receipt-10" then [FakeClient::Failure.new(entries.first[:id], "Oops", "nope")]
+        end
       end
       run_until(build_consumer(client, ack_all, batch_size: 20)) { client.deleted.size == 29 }
       expect(events.named("delete_failed")).to eq [{ count: 11 }]
@@ -91,11 +92,32 @@ RSpec.describe SqsBulkConsumer::Consumer do
     end
 
     it "skips the remaining deletes after a network error" do
-      client = client_with(25)
-      client.on_delete = ->(_, n) { raise Seahorse::Client::NetworkingError.new(IOError.new("x")) if n == 2 }
-      run_until(build_consumer(client, ack_all)) { events.named("delete_failed").any? }
-      expect(events.named("delete_failed")).to eq [{ count: 15 }]
-      expect(client.delete_requests.size).to eq 2
+      client = client_with(200)
+      client.on_delete = lambda do |_, n|
+        raise Seahorse::Client::NetworkingError.new(IOError.new("x")) if n == 1
+
+        sleep 0.05
+        nil
+      end
+      run_until(build_consumer(client, ack_all, batch_size: 200, window: 2)) { events.named("delete_failed").any? }
+      expect(client.delete_requests.size).to be <= 5
+      expect(events.named("delete_failed")).to eq [{ count: 200 - client.deleted.size }]
+    end
+
+    it "sends up to 5 delete requests at a time" do
+      client = client_with(205)
+      lock = Mutex.new
+      running = peak = 0
+      client.on_delete = lambda do |*|
+        lock.synchronize { peak = [peak, running += 1].max }
+        sleep 0.02
+        lock.synchronize { running -= 1 }
+        nil
+      end
+      run_until(build_consumer(client, ack_all, batch_size: 205, window: 2)) { events.named("batch").any? }
+      expect(peak).to eq 5
+      expect(client.deleted).to match_array(Array.new(205) { |i| "receipt-#{i}" })
+      expect(events.named("delete_failed")).to be_empty
     end
   end
 

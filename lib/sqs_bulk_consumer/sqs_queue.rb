@@ -6,6 +6,7 @@ module SqsBulkConsumer
   # Handles the SQS limit of 10 messages per request.
   class SqsQueue
     MAX_PER_REQUEST = 10
+    DELETE_THREADS = 5
 
     def initialize(client:, queue_url:, visibility_timeout:, logger:)
       @client = client
@@ -28,23 +29,31 @@ module SqsBulkConsumer
     end
 
     # Returns the number of messages that could not be deleted. Never raises.
+    # SQS deletes at most 10 messages per request, so send the requests from several threads.
     def delete(messages)
-      failed = 0
-      messages.each_slice(MAX_PER_REQUEST).with_index do |slice, index|
-        failed += delete_slice(slice)
-      rescue Seahorse::Client::NetworkingError => e
-        # While SQS is unreachable, trying the rest would only prolong the wait.
-        @logger.warn("[sqs_bulk_consumer] delete failed: #{e.class}: #{e.message}")
-        return failed + messages.size - (index * MAX_PER_REQUEST)
-      rescue StandardError => e
-        @logger.warn("[sqs_bulk_consumer] delete failed: #{e.class}: #{e.message}")
-        failed += slice.size
-      end
-      failed
+      slices = Thread::Queue.new(messages.each_slice(MAX_PER_REQUEST).to_a).close
+      threads = Array.new([slices.size, DELETE_THREADS].min) { Thread.new { delete_from(slices) } }
+      messages.size - threads.sum(&:value)
     end
 
     private
 
+    # Returns the number of messages deleted.
+    def delete_from(slices)
+      deleted = 0
+      while (slice = slices.pop)
+        begin
+          deleted += slice.size - delete_slice(slice)
+        rescue StandardError => e
+          # While SQS is unreachable, trying the rest would only prolong the wait.
+          slices.clear if e.is_a?(Seahorse::Client::NetworkingError)
+          @logger.warn("[sqs_bulk_consumer] delete failed: #{e.class}: #{e.message}")
+        end
+      end
+      deleted
+    end
+
+    # Returns the number of messages that SQS refused to delete.
     def delete_slice(slice)
       # The same message ID can arrive twice, so identify entries by position.
       entries = slice.each_with_index.map { |m, i| { id: i.to_s, receipt_handle: m.receipt_handle } }
